@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ETF 25日动量轮动 · 每日决策看板（Cascade双安全阀版）</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --card-alt: #162032; --border: #334155;
+    --text: #f8fafc; --muted: #94a3b8; --green: #10b981; --amber: #f59e0b; --red: #ef4444; --blue: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "PingFang SC", sans-serif;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  .topbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .refresh-btn {
+    background: #2563eb; color: #fff; border: none; border-radius: 8px;
+    padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .refresh-btn:hover { background: #1d4ed8; }
+  .refresh-btn:disabled { background: #475569; cursor: wait; }
+  .meta { font-size: 12px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .hero { border-width: 2px; }
+  .hero.osc { border-color: var(--green); background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(30,41,59,0.96)); }
+  .hero.warn { border-color: var(--amber); background: linear-gradient(135deg, rgba(245,158,11,0.16), rgba(30,41,59,0.96)); }
+
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; }
+  .badge.osc { background: rgba(16,185,129,0.2); color: #34d399; }
+  .badge.warn { background: rgba(245,158,11,0.22); color: #fbbf24; }
+
+  .action-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+  .action-main { font-size: 26px; font-weight: 800; margin: 8px 0 4px; color: #ffffff; }
+  .action-sub { font-size: 14px; color: #cbd5e1; }
+  .hold-picker { background: var(--card-alt); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+  .hold-picker select { margin-left: 6px; background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+
+  .why-box { margin-top: 16px; border-top: 1px solid rgba(148,163,184,0.2); padding-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .why-item { background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.18); border-radius: 8px; padding: 12px 14px; }
+  .why-title { font-size: 13px; font-weight: 700; color: #e2e8f0; margin-bottom: 3px; }
+  .why-detail { font-size: 13px; color: #cbd5e1; }
+
+  .sec-title { font-size: 16px; font-weight: 700; margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 11px 9px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  tr.target-row { background: rgba(16,185,129,0.10); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+  .pill-ok { background: rgba(16,185,129,0.2); color: #34d399; }
+  .pill-warn { background: rgba(245,158,11,0.2); color: #fbbf24; }
+  .pill-hot { background: rgba(239,68,68,0.22); color: #f87171; }
+
+  .mini-bar-wrap { width: 96px; height: 7px; background: #0f172a; border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .mini-bar-fill { height: 100%; border-radius: 999px; }
+
+  .chart-tabs { display: inline-flex; background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 3px; gap: 4px; }
+  .chart-tab {
+    background: transparent; color: var(--muted); border: none; border-radius: 6px;
+    padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .chart-tab.active { background: #2563eb; color: #ffffff; }
+  .chart-tab:hover:not(.active) { color: var(--text); }
+
+  canvas { width: 100%; height: 255px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .legend-items { display: flex; flex-wrap: wrap; gap: 14px; }
+  .leg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .notes { font-size: 13px; color: #cbd5e1; background: #131c2e; border-color: #26354d; }
+  .notes h3 { margin: 0 0 10px; font-size: 15px; color: var(--muted); }
+  .notes ul { margin: 6px 0 0; padding-left: 20px; }
+  .notes li { margin-bottom: 6px; }
+  code { background: #0f172a; padding: 2px 6px; border-radius: 4px; font-family: Consolas, monospace; font-size: 12px; color: #93c5fd; }
+  @media (max-width: 720px) {
+    body { padding: 14px 10px 36px; }
+    .wrap { gap: 14px; }
+    .topbar h1 { font-size: 17px; }
+    .topbar-right { width: 100%; justify-content: space-between; }
+    .refresh-btn { padding: 9px 14px; font-size: 14px; min-height: 38px; }
+    .card { padding: 14px; border-radius: 10px; }
+    .action-main { font-size: 20px; }
+    .action-sub { font-size: 13px; }
+    .hold-picker { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .hold-picker select { margin-left: 0; flex: 1; min-width: 160px; min-height: 36px; font-size: 14px; }
+    .mini-bar-wrap { display: none; }
+    th, td { padding: 9px 7px; font-size: 12px; white-space: nowrap; }
+    .chart-tabs { width: 100%; flex-wrap: wrap; }
+    .chart-tab { flex: 1; text-align: center; padding: 7px 8px; }
+    canvas { height: 210px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>ETF 25日动量轮动 · 每日决策看板（Cascade 双安全阀版）</h1>
+    <div class="topbar-right">
+      <div class="meta" id="metaInfo"></div>
+      <button id="liveRefreshBtn" class="refresh-btn" onclick="liveRefreshInBrowser()">🔄 网页内刷新最新行情</button>
+    </div>
+  </div>
+
+  <!-- 1. 最前面：操作指令 + 为什么这么操作 -->
+  <div id="heroCard" class="card hero">
+    <div class="action-header">
+      <div>
+        <span id="statusBadge" class="badge"></span>
+        <div id="actionHeadline" class="action-main"></div>
+        <div id="actionPriceHint" class="action-sub"></div>
+      </div>
+      <div class="hold-picker">
+        <label for="heldSelect">我当前实盘持仓：</label>
+        <select id="heldSelect">
+          <option value="">-- 请选择以生成精确买卖动作 --</option>
+          <option value="CASH">空仓持币</option>
+          <option value="518880">518880 黄金ETF</option>
+          <option value="159949">159949 创业50ETF</option>
+          <option value="510300">510300 沪深300ETF</option>
+          <option value="513100">513100 纳指ETF</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sec-title" style="margin:12px 0 4px; font-size:15px;">为什么这么操作？</div>
+    <div id="whyContainer" class="why-box"></div>
+  </div>
+
+  <!-- 2. 4只ETF实时动量分排名与双安全阀检查表 -->
+  <div class="card">
+    <div class="sec-title">
+      <span>4只标的 N=25 动量评分排名与双安全阀监控（+25%过热线 / -8%防崩线）</span>
+      <span class="meta" id="asofLabel"></span>
+    </div>
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
+      <table>
+        <thead>
+          <tr>
+            <th>排名</th>
+            <th>代码 / 名称</th>
+            <th>资产类别</th>
+            <th>最新复权收盘</th>
+            <th>N=25 动量分</th>
+            <th>回归年化 / R²</th>
+            <th>近60日涨幅 (过热线 +25%)</th>
+            <th>近25日涨跌 (防崩线 -8%)</th>
+            <th>状态判定</th>
+          </tr>
+        </thead>
+        <tbody id="etfTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. 近120日走势对比图（支持切换 60日过热线 / 25日防崩线） -->
+  <div class="card">
+    <div class="sec-title">
+      <span id="chartTitle">近 120 个交易日各标的「60日累计涨幅%」走势 vs +25% 过热警戒线</span>
+      <div class="chart-tabs">
+        <button id="tabRet60" class="chart-tab active" onclick="switchChartMode('ret60')">📈 60日涨幅 vs +25%过热线</button>
+        <button id="tabRet25" class="chart-tab" onclick="switchChartMode('ret25')">🛡️ 25日涨跌 vs -8%防崩线</button>
+      </div>
+    </div>
+    <div class="legend">
+      <div class="legend-items">
+        <span><i class="leg-dot" style="background:#fbbf24;"></i>黄金ETF(518880)</span>
+        <span><i class="leg-dot" style="background:#f43f5e;"></i>创业50ETF(159949)</span>
+        <span><i class="leg-dot" style="background:#38bdf8;"></i>沪深300ETF(510300)</span>
+        <span><i class="leg-dot" style="background:#a855f7;"></i>纳指ETF(513100)</span>
+      </div>
+      <span class="meta" id="chartRuleHint">绿虚线 +25% = 过热触发线（突破即顺延下一合格名次）</span>
+    </div>
+    <canvas id="retChart"></canvas>
+  </div>
+
+  <!-- 4. 最后面：完整规则备注 -->
+  <div class="card notes">
+    <h3>备注：ETF 25日动量轮动（Cascade 双安全阀版）完整规则（2016~2026 总收益 +2812.91% / 年化 40.33% / 最大回撤 -19.98%）</h3>
+    <ul>
+      <li><strong>标的池（四大低相关资产类别）</strong>：黄金ETF (<code>518880</code>) + 创业50ETF (<code>159949</code>) + 沪深300ETF (<code>510300</code>) + 纳指ETF (<code>513100</code>)，严禁加入高相关A股行业ETF。</li>
+      <li><strong>动量评分公式（N=25）</strong>：取前复权收盘价对数序列 <code>Y = LN(C)</code> 最近 25 个交易日线性回归斜率 <code>B</code>，计算 <code>年化收益率 = EXP(B × 250) − 1</code> 与回归拟合优度 <code>R²</code>，<code>动量分 = 年化收益率 × R²</code>（负分照常参与排名）。</li>
+      <li><strong>双安全阀过滤（Cascade 逐级顺延）</strong>：每交易日收盘后按动量分从高到低排序，逐级选出第一个<strong>同时满足</strong>两项条件的标的作为次日目标：① 近 60 个交易日累计涨幅 <code>≤ +25%</code>（防短期暴涨过热追高）；② 近 25 个交易日累计涨跌幅 <code>≥ -8%</code>，即 25日跌幅不超过 8%（修补暴跌巨震或“倒V顶”时 <code>R² → 0</code> 把深跌标的误排第1的公式漏洞，31年跨周期最大回撤由 <code>-47.20%</code> 压降至 <code>-36.51%</code>）。</li>
+      <li><strong>极端全败兜底</strong>：若4只标的同日全部触发过热或深跌红线，次日 <code>11:00</code> 卖出后<strong>空仓持币避险</strong>（或可选停泊场内货币 / <code>511010</code> 国债ETF）。</li>
+      <li><strong>交易执行细则</strong>：T日收盘算信号（盘中波动绝不提前手动止损）→ T+1日 <code>11:00</code> 全仓单只执行；买入价 = <code>11:00分时价 + 0.002元</code>（买二价），卖出价 = <code>11:00分时价 − 0.002元</code>（卖二价），双边佣金万分之一，100股取整；目标与当前持仓相同时一股不动。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+let DATA = {"asof_date": "2026-12-09", "generated_at": "2026-12-09 23:06:48", "sync_note": "静态托管版(内置最新收盘，打开自动联网更新)", "status_tag": "常规轮动态 · 第1名未超+25%过热线且未破-8%防崩线", "status_level": "osc", "target_code": "510300", "target_name": "沪深300ETF", "target_close": 4.069, "reasons": [{"title": "1. N=25 动量评分排名结果", "detail": "截至 2026-12-09 收盘，4只ETF动量分从高到低依次为：#1 沪深300ETF(-0.0023) ＞ #2 创业50ETF(-0.0590) ＞ #3 纳指ETF(-0.0840) ＞ #4 黄金ETF(-0.3926)。"}, {"title": "2. 双安全阀逐级过滤（60日涨幅 ≤ +25% 且 25日涨跌 ≥ -8%）", "detail": "第1名 沪深300ETF(510300) 近60日涨幅 -12.00%（≤ +25.00%）、近25日涨跌 -2.54%（≥ -8.00%），双检合格，正常选定第1名。"}, {"title": "3. 明日 11:00 交易执行标准", "detail": "严格采用次日 11:00 分时价执行（盘中跌破阈值绝不提前乱卖）：若需调仓，先按（11:00价 − 0.002元 卖二价）卖出旧持仓，再按（11:00价 + 0.002元 买二价）全仓买入目标ETF（100股取整，费率万一）；若当前实盘已持有目标ETF则一股不动。"}], "etf_ranked": [{"code": "510300", "name": "沪深300ETF", "role": "A股宽基", "close": 4.069, "score": -0.0023, "ann_pct": -8.4, "r2": 0.03, "ret60_pct": -12.0, "ret25_pct": -2.54, "ret20_pct": -1.95, "is_overheat": false, "is_drop": false, "is_warn_hot": false, "is_warn_drop": false, "is_warn": false, "rank": 1}, {"code": "159949", "name": "创业50ETF", "role": "A股成长", "close": 1.021, "score": -0.059, "ann_pct": -47.3, "r2": 0.12, "ret60_pct": -35.42, "ret25_pct": -11.37, "ret20_pct": -12.29, "is_overheat": false, "is_drop": true, "is_warn_hot": false, "is_warn_drop": false, "is_warn": false, "rank": 2}, {"code": "513100", "name": "纳指ETF", "role": "海外权益", "close": 2.104, "score": -0.084, "ann_pct": -34.5, "r2": 0.24, "ret60_pct": -5.78, "ret25_pct": -6.16, "ret20_pct": -5.78, "is_overheat": false, "is_drop": false, "is_warn_hot": false, "is_warn_drop": true, "is_warn": true, "rank": 3}, {"code": "518880", "name": "黄金ETF", "role": "避险金属", "close": 7.655, "score": -0.3926, "ann_pct": -71.6, "r2": 0.55, "ret60_pct": -15.39, "ret25_pct": -6.98, "ret20_pct": -7.65, "is_overheat": false, "is_drop": false, "is_warn_hot": false, "is_warn_drop": true, "is_warn": true, "rank": 4}], "chart": {"dates": ["2026-06-16", "2026-06-17", "2026-06-18", "2026-06-22", "2026-06-23", "2026-06-24", "2026-06-25", "2026-06-26", "2026-06-29", "2026-06-30", "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-06", "2026-07-07", "2026-07-08", "2026-07-09", "2026-07-10", "2026-07-13", "2026-07-14", "2026-07-15", "2026-07-16", "2026-07-17", "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23", "2026-07-24", "2026-07-27", "2026-07-28", "2026-07-29", "2026-07-30", "2026-07-31", "2026-08-03", "2026-08-04", "2026-08-05", "2026-08-06", "2026-08-07", "2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13", "2026-08-14", "2026-08-17", "2026-08-18", "2026-08-19", "2026-08-20", "2026-08-21", "2026-08-24", "2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28", "2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16", "2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"], "ret60": {"518880": [-15.62, -11.54, -9.98, -2.52, -8.19, -11.68, -12.31, -11.63, -12.5, -13.62, -17.49, -12.97, -11.76, -12.26, -14.99, -13.31, -14.32, -13.94, -15.9, -16.8, -17.11, -16.61, -17.19, -16.9, -15.35, -13.54, -12.88, -15.28, -12.64, -12.84, -13.29, -14.62, -14.9, -14.81, -13.98, -11.89, -10.29, -9.22, -5.75, -5.3, -4.33, -3.47, -5.33, -4.15, -4.56, -5.08, -1.19, 2.8, 1.78, 2.02, 1.14, 1.78, 1.99, -1.26, 1.84, -1.14, 4.22, 7.74, 4.22, 1.33, 1.03, 1.41, 0.39, 1.82, 3.42, 4.58, 6.87, 7.38, 5.69, 5.74, 7.57, 3.69, -1.2, -1.3, 0.42, -1.34, 0.85, 0.52, 2.14, 1.53, 1.23, 2.28, 2.91, 1.67, -0.66, -2.34, -4.22, -2.39, -3.94, -2.07, -2.0, -2.93, -5.83, -5.08, -2.13, -2.55, -6.16, -5.81, -6.74, -7.99, -11.18, -12.03, -12.23, -12.91, -15.1, -15.18, -21.14, -21.22, -22.72, -24.8, -23.61, -21.23, -21.46, -18.87, -19.41, -15.76, -18.42, -16.38, -14.45, -15.39], "159949": [25.86, 28.64, 29.43, 37.77, 31.79, 30.51, 36.54, 29.77, 31.15, 38.92, 32.75, 28.06, 28.89, 25.89, 17.54, 16.54, 17.73, 10.4, 4.42, 9.84, 4.79, 0.34, -6.93, -6.46, -2.16, -5.07, -2.78, -4.58, 0.06, -10.54, -8.81, -15.09, -13.87, -13.78, -11.76, -11.02, -14.4, -11.91, -12.32, -11.71, -9.54, -10.3, -6.96, -6.91, -9.66, -16.07, -16.26, -16.33, -17.51, -16.48, -18.59, -18.94, -19.33, -16.35, -13.93, -19.49, -17.15, -16.5, -13.75, -19.21, -20.49, -21.47, -23.91, -26.99, -25.06, -24.35, -27.04, -21.85, -21.43, -23.75, -22.21, -19.51, -23.72, -22.11, -21.85, -22.87, -26.43, -24.64, -22.45, -27.76, -28.8, -27.32, -22.39, -23.68, -30.01, -30.71, -28.33, -27.76, -32.07, -23.62, -28.43, -28.32, -29.44, -31.21, -30.85, -31.27, -33.65, -34.37, -32.55, -30.13, -33.24, -35.5, -39.54, -42.15, -41.08, -37.62, -39.81, -39.26, -37.2, -38.95, -39.02, -32.23, -28.99, -31.08, -30.11, -28.98, -32.3, -33.83, -35.38, -35.42], "510300": [5.32, 7.81, 8.92, 14.92, 10.34, 9.31, 12.48, 8.85, 10.2, 12.46, 10.23, 8.04, 9.47, 9.69, 4.87, 4.94, 5.9, 3.8, 0.68, 3.05, 1.94, 0.3, -3.69, -2.64, -0.5, -0.75, 0.1, -1.69, -0.36, -4.02, -3.46, -5.79, -5.27, -5.87, -6.34, -5.02, -6.14, -3.85, -2.44, -2.56, -2.49, -2.92, -1.71, -1.25, -3.04, -6.4, -5.66, -5.11, -6.01, -5.18, -5.75, -5.52, -5.01, -3.26, -1.16, -4.27, -3.41, -2.84, -3.82, -6.0, -5.56, -6.88, -8.13, -10.59, -8.48, -8.4, -10.22, -6.62, -7.08, -8.09, -8.16, -6.91, -9.41, -9.45, -8.16, -8.52, -10.8, -9.71, -8.41, -11.23, -12.32, -10.88, -7.61, -9.25, -12.58, -13.81, -12.72, -11.1, -13.25, -10.27, -11.72, -11.73, -12.21, -11.02, -10.23, -11.01, -12.42, -13.07, -13.11, -12.23, -13.35, -13.66, -14.22, -15.81, -15.23, -12.76, -13.65, -14.04, -12.84, -13.99, -14.9, -11.28, -10.6, -11.23, -11.38, -10.63, -11.71, -11.98, -11.78, -12.0], "513100": [27.45, 29.2, 29.56, 33.93, 26.62, 26.12, 28.67, 26.35, 29.41, 31.66, 26.08, 25.39, 25.19, 25.35, 18.33, 18.61, 19.73, 20.91, 18.79, 16.42, 14.74, 14.53, 11.48, 10.78, 12.34, 11.81, 11.75, 8.17, 7.9, 5.4, 5.87, 1.54, 2.82, 3.0, 3.98, 8.94, 7.21, 7.65, 7.67, 7.21, 8.74, 8.16, 7.66, 5.96, 0.36, 0.69, -0.49, -0.86, -4.71, -7.19, -5.98, -3.04, -0.22, 0.82, 5.63, -0.23, 2.47, 4.32, 3.42, -1.11, -2.02, -2.63, -2.87, -2.62, 1.01, 1.42, 0.54, 5.14, 4.82, 5.08, 5.66, 7.14, 6.32, 7.05, 8.44, 10.88, 10.71, 10.4, 9.55, 10.55, 6.08, 8.72, 11.3, 11.35, 8.5, 6.2, 5.26, 6.27, 6.19, 11.94, 10.41, 9.7, 6.25, 3.29, 2.28, -1.68, -3.83, -5.47, -2.26, 0.81, -0.36, 0.18, -3.31, -4.75, -3.22, -1.14, -6.24, -6.61, -1.62, -6.65, -5.9, -5.43, -3.27, -2.11, -3.13, -0.96, -2.69, -4.77, -4.79, -5.78]}, "ret25": {"518880": [-8.74, -8.64, -9.06, -8.77, -10.26, -10.51, -11.53, -11.22, -10.7, -11.92, -12.51, -9.31, -5.04, -8.15, -7.99, -8.72, -7.94, -8.06, -9.0, -6.48, -7.06, -4.27, -2.29, -3.94, -5.15, -4.35, -4.43, -5.87, -2.46, -1.6, -1.44, 0.88, 0.51, -0.38, 0.36, 4.46, 3.78, 2.54, 4.33, 4.79, 5.98, 5.83, 4.74, 7.71, 8.42, 7.23, 10.41, 12.96, 14.98, 12.58, 11.18, 10.35, 13.0, 7.45, 8.55, 6.08, 8.91, 8.67, 7.21, 7.6, 4.64, 3.27, 0.57, -1.44, -2.0, -2.18, -2.06, 0.7, -1.52, -2.41, -0.86, -4.83, -8.73, -10.93, -9.44, -10.96, -8.78, -9.39, -5.87, -6.77, -4.83, -6.05, -6.67, -6.28, -7.02, -7.53, -9.73, -8.48, -7.98, -6.83, -7.65, -8.37, -11.85, -10.54, -7.11, -5.36, -6.09, -2.25, -1.42, -3.98, -4.59, -7.69, -8.54, -8.16, -9.34, -10.15, -14.87, -13.53, -12.6, -14.78, -13.04, -9.25, -9.08, -9.26, -10.67, -8.82, -8.47, -3.5, -3.37, -6.98], "159949": [5.25, 3.5, 7.97, 11.63, 7.42, 9.22, 12.26, 9.67, 6.8, 7.91, 3.94, -2.55, -4.44, -4.48, -2.87, -7.47, -4.51, -8.56, -7.99, -0.59, -5.86, -5.56, -11.31, -11.0, -9.76, -14.25, -14.91, -18.95, -18.66, -22.1, -21.72, -27.38, -21.56, -22.47, -20.21, -17.33, -12.97, -12.28, -11.61, -10.57, -7.37, -12.25, -6.24, -0.45, -5.05, -9.69, -7.07, 2.26, -1.82, -9.29, -5.34, -4.5, -3.42, -6.17, 0.95, -3.18, 0.98, -2.53, 1.91, -5.1, -5.96, -5.05, -6.73, -7.05, -8.82, -8.66, -8.7, -7.89, -9.86, -8.92, -3.66, -6.33, -12.89, -9.81, -9.11, -12.34, -13.33, -14.59, -14.7, -16.56, -16.74, -17.15, -17.56, -21.25, -21.82, -25.27, -22.34, -23.05, -24.32, -20.61, -25.94, -28.65, -29.17, -32.12, -27.64, -26.96, -28.27, -24.52, -23.46, -20.05, -19.82, -23.08, -24.78, -25.75, -22.56, -20.88, -23.04, -19.97, -19.21, -20.87, -16.69, -9.7, -5.06, -4.8, -7.63, -3.92, -4.63, -8.59, -4.26, -11.37], "510300": [-1.07, -1.18, 0.87, 4.37, 1.85, 2.01, 3.63, 2.06, 2.0, 1.66, 0.52, -1.66, -1.14, -0.93, -0.86, -2.8, -0.99, -1.97, -2.04, 2.07, 0.25, -0.65, -3.41, -3.49, -2.68, -2.95, -3.45, -5.68, -6.64, -6.37, -6.24, -8.78, -5.18, -7.26, -7.33, -5.68, -2.91, -2.56, -2.42, -2.03, -1.04, -3.8, -2.13, 1.2, -1.03, -3.8, -2.1, 1.98, -0.49, -3.57, -2.37, -2.01, -0.47, -1.43, 1.23, -0.79, 0.35, -0.8, 0.76, -0.58, -1.63, -1.95, -3.62, -4.35, -4.34, -4.17, -4.17, -3.05, -4.02, -3.63, -1.38, -2.97, -5.62, -4.56, -3.99, -5.65, -6.52, -6.82, -7.26, -8.33, -8.18, -8.33, -8.15, -8.93, -9.49, -11.43, -9.51, -8.74, -9.42, -8.2, -9.65, -10.3, -10.85, -11.2, -9.49, -8.61, -8.66, -6.5, -6.36, -6.36, -6.27, -6.89, -7.02, -6.97, -5.5, -4.29, -5.15, -5.12, -4.43, -5.14, -3.6, -0.38, 0.1, 0.87, -0.02, 0.44, 0.37, -0.54, -0.1, -2.54], "513100": [9.56, 8.89, 7.65, 7.14, 5.23, 6.84, 7.29, 2.62, 1.49, -1.21, 1.1, -2.92, -2.12, -4.49, -8.29, -8.62, -5.79, -2.95, -1.68, 2.65, -0.55, 1.12, -1.08, -3.05, -5.67, -6.58, -6.49, -7.15, -5.87, -4.88, -5.17, -7.56, -2.13, -2.34, -0.54, 2.63, 3.99, 4.57, 4.15, 2.12, 3.97, 2.77, 4.14, 4.89, 3.18, 0.55, 2.08, 4.18, 3.34, 3.05, 3.43, 4.6, 6.23, 4.96, 7.98, 5.83, 7.59, 5.21, 5.12, 1.87, -1.46, -1.11, -2.87, -3.1, -0.86, -0.36, -0.27, 0.22, 0.4, 3.44, 6.09, 4.52, 4.97, 7.29, 7.15, 7.76, 7.58, 7.38, 6.84, 7.43, 5.74, 7.29, 5.54, 4.38, 3.49, 1.25, 1.08, 1.59, 2.65, 5.42, 3.25, 0.86, -1.1, -3.77, -3.2, -4.5, -6.66, -7.03, -4.91, -5.06, -6.57, -7.01, -8.79, -8.8, -9.67, -6.29, -11.97, -12.58, -8.7, -11.34, -8.36, -6.02, -3.31, -3.25, -6.57, -5.07, -4.56, -5.7, -3.1, -6.16]}}};
+let CHART_MODE = "ret60";
+
+function calcMom25Full(closes) {
+  const n = 25;
+  if (closes.length < n) return {score:0, ann:0, r2:0};
+  const y = closes.slice(-n).map(c => Math.log(c));
+  const mx = (n - 1) / 2;
+  const my = y.reduce((a, b) => a + b, 0) / n;
+  let cov = 0, vx = 0, vy = 0;
+  for (let i = 0; i < n; i++) {
+    cov += (i - mx) * (y[i] - my);
+    vx += (i - mx) * (i - mx);
+    vy += (y[i] - my) * (y[i] - my);
+  }
+  const b = cov / vx;
+  const ann = Math.exp(b * 250) - 1;
+  const vary = vy / n;
+  if (vary === 0) return {score:0, ann:ann*100, r2:0};
+  const r2 = (b * b) * ((n * n - 1) / 12) / vary;
+  return {score: ann * r2, ann: ann * 100, r2: r2};
+}
+
+function fmtSigned(v, digits=2) {
+  return `${v >= 0 ? '+' : ''}${v.toFixed(digits)}`;
+}
+
+function fmtSkipItem(x) {
+  if (x.is_overheat && x.is_drop) return `${x.name}(60日${fmtSigned(x.ret60_pct)}%过热 & 25日${fmtSigned(x.ret25_pct)}%深跌)`;
+  if (x.is_overheat) return `${x.name}(60日${fmtSigned(x.ret60_pct)}%＞+25%过热)`;
+  return `${x.name}(25日${fmtSigned(x.ret25_pct)}%＜-8%深跌)`;
+}
+
+async function fetchEmKline(secid, lmt=220) {
+  const u = `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f52,f53&klt=101&fqt=1&lmt=${lmt}&end=20500101`;
+  const res = await fetch(u).then(r => r.json());
+  return (res.data && res.data.klines ? res.data.klines : []).map(s => {
+    const p = s.split(",");
+    return { date: p[0], close: +p[2] };
+  });
+}
+
+async function liveRefreshInBrowser() {
+  const btn = document.getElementById("liveRefreshBtn");
+  btn.disabled = true;
+  btn.textContent = "⏳ 正在拉取最新行情...";
+  try {
+    const [kGold, kCy, k300, kNdx] = await Promise.all([
+      fetchEmKline("1.518880", 220),
+      fetchEmKline("0.159949", 220),
+      fetchEmKline("1.510300", 220),
+      fetchEmKline("1.513100", 220)
+    ]);
+    const dates = k300.map(x => x.date);
+    const T = dates.length;
+    const rawMap = {"518880": kGold, "159949": kCy, "510300": k300, "513100": kNdx};
+    const defs = [
+      {code:"518880", name:"黄金ETF", role:"避险金属"},
+      {code:"159949", name:"创业50ETF", role:"A股成长"},
+      {code:"510300", name:"沪深300ETF", role:"A股宽基"},
+      {code:"513100", name:"纳指ETF", role:"海外权益"}
+    ];
+    const aligned = {};
+    defs.forEach(d => {
+      const m = Object.fromEntries(rawMap[d.code].map(x => [x.date, x.close]));
+      let last = rawMap[d.code][0].close;
+      aligned[d.code] = dates.map(dt => { if (m[dt] != null) last = m[dt]; return last; });
+    });
+
+    const items = defs.map(d => {
+      const cs = aligned[d.code];
+      const px = cs[T - 1];
+      const m = calcMom25Full(cs);
+      const r60 = (px / cs[T - 1 - 60] - 1) * 100;
+      const r25 = (px / cs[T - 1 - 25] - 1) * 100;
+      const isHot = r60 > 25.0;
+      const isDrop = r25 < -8.0;
+      const warnHot = !isHot && r60 >= 20.0 && r60 <= 25.0;
+      const warnDrop = !isDrop && r25 >= -8.0 && r25 <= -6.0;
+      return {
+        code: d.code, name: d.name, role: d.role,
+        close: +px.toFixed(4), score: +m.score.toFixed(4),
+        ann_pct: +m.ann.toFixed(1), r2: +m.r2.toFixed(2),
+        ret60_pct: +r60.toFixed(2),
+        ret25_pct: +r25.toFixed(2),
+        is_overheat: isHot,
+        is_drop: isDrop,
+        is_warn_hot: warnHot,
+        is_warn_drop: warnDrop,
+        is_warn: warnHot || warnDrop
+      };
+    }).sort((a, b) => b.score - a.score);
+    items.forEach((x, idx) => x.rank = idx + 1);
+
+    let selected = null, skipped = [];
+    for (const it of items) {
+      if (it.is_overheat || it.is_drop) { skipped.push(it); continue; }
+      selected = it; break;
+    }
+    const top1 = items[0];
+    let sTag = "常规轮动态 · 第1名未超+25%过热线且未破-8%防崩线", sLv = "osc";
+    if (!selected) {
+      sTag = "四标的均触发风控（过热或25日跌超8%）· 空仓避险";
+      sLv = "warn";
+    } else if (skipped.length) {
+      const hasHot = skipped.some(x => x.is_overheat);
+      const hasDrp = skipped.some(x => x.is_drop);
+      const trigName = (hasHot && hasDrp) ? "过热+深跌双重保护" : (hasHot ? "25%过热保护" : "25日＞8%深跌保护");
+      sTag = `触发${trigName} · 已自动顺延至第${selected.rank}名`;
+      sLv = "warn";
+    } else if (top1.is_warn_hot && top1.is_warn_drop) {
+      sTag = `正常持有第1名 · 60日(${fmtSigned(top1.ret60_pct,1)}%)/25日(${fmtSigned(top1.ret25_pct,1)}%)接近警戒线`;
+      sLv = "osc";
+    } else if (top1.is_warn_hot) {
+      sTag = `正常持有第1名 · 60日涨幅(${fmtSigned(top1.ret60_pct,1)}%)接近+25%过热线`;
+      sLv = "osc";
+    } else if (top1.is_warn_drop) {
+      sTag = `正常持有第1名 · 25日涨跌(${fmtSigned(top1.ret25_pct,1)}%)接近-8%防崩线`;
+      sLv = "osc";
+    }
+
+    const tailN = Math.min(120, T - 60);
+    const slDates = dates.slice(-tailN);
+    const r60Chart = {}, r25Chart = {};
+    defs.forEach(d => {
+      const cs = aligned[d.code];
+      r60Chart[d.code] = [];
+      r25Chart[d.code] = [];
+      for (let i = T - tailN; i < T; i++) {
+        r60Chart[d.code].push(+((cs[i] / cs[i - 60] - 1) * 100).toFixed(2));
+        r25Chart[d.code].push(+((cs[i] / cs[i - 25] - 1) * 100).toFixed(2));
+      }
+    });
+
+    const skDesc = skipped.map(fmtSkipItem).join("、");
+    const asof = dates[T - 1];
+    DATA = {
+      asof_date: asof,
+      generated_at: new Date().toLocaleString("zh-CN", {hour12: false}),
+      sync_note: "网页在线实时拉取成功",
+      status_tag: sTag, status_level: sLv,
+      target_code: selected ? selected.code : "CASH",
+      target_name: selected ? selected.name : "空仓现金",
+      target_close: selected ? selected.close : 0,
+      etf_ranked: items,
+      reasons: [
+        {
+          title: "1. N=25 动量评分排名结果",
+          detail: `截至 ${asof} 最新行情，4只ETF动量分排序：` + items.map(x => `#${x.rank} ${x.name}(${fmtSigned(x.score,4)})`).join(" ＞ ") + "。"
+        },
+        {
+          title: "2. 双安全阀逐级过滤（60日涨幅 ≤ +25% 且 25日涨跌 ≥ -8%）",
+          detail: !selected
+            ? "4只ETF均触发风控红线（近60日涨幅超过 +25% 或近25日跌幅超过 8%），按规则明日 11:00 空仓持币（或可选买入 511010 国债ETF）。"
+            : (skipped.length
+                ? `排名靠前的 ${skDesc} 触发风控红线予以剔除，逐级顺延选定双检合格的 #${selected.rank} ${selected.name}(${selected.code}，60日 ${fmtSigned(selected.ret60_pct)}%，25日 ${fmtSigned(selected.ret25_pct)}%)。`
+                : `第1名 ${top1.name}(${top1.code}) 近60日涨幅 ${fmtSigned(top1.ret60_pct)}%（≤ +25.00%）、近25日涨跌 ${fmtSigned(top1.ret25_pct)}%（≥ -8.00%），双检合格，正常选定第1名。`)
+        },
+        {
+          title: "3. 明日 11:00 交易执行标准",
+          detail: "严格采用次日 11:00 分时价执行（盘中跌破阈值绝不提前乱卖）：若需换仓，明日 11:00 先按（分时价 − 0.002元）卖出旧持仓，再按（分时价 + 0.002元）全仓买入目标ETF；若当前实盘已持有目标ETF则不动。"
+        }
+      ],
+      chart: { dates: slDates, ret60: r60Chart, ret25: r25Chart }
+    };
+    rerenderAll();
+    btn.textContent = "✅ 已刷新至最新行情";
+    setTimeout(() => { btn.textContent = "🔄 网页内刷新最新行情"; btn.disabled = false; }, 1800);
+  } catch (err) {
+    alert("在线刷新失败: " + err.message);
+    btn.textContent = "🔄 网页内刷新最新行情";
+    btn.disabled = false;
+  }
+}
+
+function renderAction(heldCode) {
+  const tgt = DATA.target_code;
+  const tgtName = DATA.target_name;
+  const namesMap = {"CASH":"空仓现金","518880":"黄金ETF(518880)","159949":"创业50ETF(159949)","510300":"沪深300ETF(510300)","513100":"纳指ETF(513100)"};
+  const hEl = document.getElementById("actionHeadline");
+  const sEl = document.getElementById("actionPriceHint");
+
+  if (!heldCode) {
+    if (tgt === "CASH") {
+      hEl.textContent = "明日 11:00 目标仓位：空仓持币避险";
+      sEl.textContent = "若当前持有ETF，明日 11:00 按（分时价 - 0.002元）全部卖出；资金可空仓持币（或可选买入 511010 国债ETF）";
+    } else {
+      hEl.textContent = `明日 11:00 目标持有：${tgtName} (${tgt})`;
+      sEl.textContent = `若当前未持有 ${tgt}，明日 11:00 卖出旧持仓并按（11:00分时价 + 0.002元）全仓买入 ${tgt}；若已持有则无需操作`;
+    }
+  } else if (heldCode === tgt) {
+    if (tgt === "CASH") {
+      hEl.textContent = "明日 11:00 操作：继续空仓持币，无需任何操作";
+      sEl.textContent = "4只标的均未通过双安全阀筛选，继续持币避险（或可选停泊 511010 国债ETF）";
+    } else {
+      hEl.textContent = `明日 11:00 操作：继续持有 ${namesMap[tgt]}，无需任何操作`;
+      sEl.textContent = "当前实盘持仓与策略目标一致，零换手安心持有";
+    }
+  } else if (tgt === "CASH") {
+    hEl.textContent = `明日 11:00 操作：清仓卖出 ${namesMap[heldCode]} → 转为现金持币`;
+    sEl.textContent = "卖出参考价：明日 11:00 分时价 - 0.002元（清仓后持币避险，或可选买入 511010 国债ETF）";
+  } else if (heldCode === "CASH") {
+    hEl.textContent = `明日 11:00 操作：全仓买入 ${namesMap[tgt]}`;
+    sEl.textContent = `买入参考价：明日 11:00 分时价 + 0.002元（最新收盘 ${DATA.target_close}）`;
+  } else {
+    hEl.textContent = `明日 11:00 换仓：卖出 ${namesMap[heldCode]} → 全仓买入 ${namesMap[tgt]}`;
+    sEl.textContent = `先按（11:00价 - 0.002元）卖出 ${heldCode}，再按（11:00价 + 0.002元）全仓买入 ${tgt}`;
+  }
+}
+
+function switchChartMode(mode) {
+  CHART_MODE = mode;
+  document.getElementById("tabRet60").className = "chart-tab" + (mode === "ret60" ? " active" : "");
+  document.getElementById("tabRet25").className = "chart-tab" + (mode === "ret25" ? " active" : "");
+  if (mode === "ret60") {
+    document.getElementById("chartTitle").textContent = "近 120 个交易日各标的「60日累计涨幅%」走势 vs +25% 过热警戒线";
+    document.getElementById("chartRuleHint").textContent = "绿虚线 +25% = 过热触发线（突破即剔除顺延下一合格名次）";
+  } else {
+    document.getElementById("chartTitle").textContent = "近 120 个交易日各标的「25日累计涨跌%」走势 vs -8% 防崩警戒线";
+    document.getElementById("chartRuleHint").textContent = "红虚线 -8% = 深跌触发线（跌破即剔除顺延）｜黄虚线 -6% = 临近预警线";
+  }
+  drawChart();
+}
+
+function rerenderAll() {
+  document.getElementById("metaInfo").textContent = `基准日：${DATA.asof_date} ｜ 更新：${DATA.generated_at} ｜ ${DATA.sync_note}`;
+  document.getElementById("asofLabel").textContent = `基于 ${DATA.asof_date} 前复权收盘计算`;
+
+  const hero = document.getElementById("heroCard");
+  hero.className = "card hero " + DATA.status_level;
+  const badge = document.getElementById("statusBadge");
+  badge.className = "badge " + DATA.status_level;
+  badge.textContent = `${DATA.status_level === "warn" ? "⚠️" : "🟢"} ${DATA.status_tag}`;
+
+  const sel = document.getElementById("heldSelect");
+  renderAction(sel.value);
+
+  const whyBox = document.getElementById("whyContainer");
+  whyBox.innerHTML = "";
+  DATA.reasons.forEach(r => {
+    const d = document.createElement("div");
+    d.className = "why-item";
+    d.innerHTML = `<div class="why-title">${r.title}</div><div class="why-detail">${r.detail}</div>`;
+    whyBox.appendChild(d);
+  });
+
+  const tbody = document.getElementById("etfTableBody");
+  tbody.innerHTML = "";
+  DATA.etf_ranked.forEach(item => {
+    const tr = document.createElement("tr");
+    if (item.code === DATA.target_code) tr.className = "target-row";
+
+    let statusHtml = "";
+    if (item.is_overheat && item.is_drop) statusHtml = `<span class="pill pill-hot">⛔ 过热+深跌剔除</span>`;
+    else if (item.is_overheat) statusHtml = `<span class="pill pill-hot">⛔ 超+25%过热剔除</span>`;
+    else if (item.is_drop) statusHtml = `<span class="pill pill-hot">⛔ 25日跌超8%剔除</span>`;
+    else if (item.is_warn_hot && item.is_warn_drop) statusHtml = `<span class="pill pill-warn">🟡 双端临近警戒</span>`;
+    else if (item.is_warn_hot) statusHtml = `<span class="pill pill-warn">🟡 60日20%-25%临近过热</span>`;
+    else if (item.is_warn_drop) statusHtml = `<span class="pill pill-warn">🟡 25日-6%~-8%临近防崩</span>`;
+    else statusHtml = `<span class="pill pill-ok">✅ 双检合格正常</span>`;
+
+    if (item.code === DATA.target_code) statusHtml += ` <strong style="color:#34d399;margin-left:4px;">★明日持有目标</strong>`;
+
+    const hotBarPct = Math.max(0, Math.min(100, (item.ret60_pct / 25.0) * 100));
+    const hotBarCol = item.is_overheat ? "var(--red)" : (item.is_warn_hot ? "var(--amber)" : "var(--green)");
+
+    const dropBarPct = item.ret25_pct < 0 ? Math.min(100, (Math.abs(item.ret25_pct) / 8.0) * 100) : 0;
+    const dropBarCol = item.is_drop ? "var(--red)" : (item.is_warn_drop ? "var(--amber)" : "#38bdf8");
+
+    tr.innerHTML = `
+      <td><strong>#${item.rank}</strong></td>
+      <td><strong>${item.name}</strong> <span style="color:var(--muted);">(${item.code})</span></td>
+      <td style="color:var(--muted);">${item.role}</td>
+      <td>${item.close.toFixed(4)}</td>
+      <td style="font-weight:700;color:${item.score>=0?'#34d399':'#f87171'};">${fmtSigned(item.score,4)}</td>
+      <td style="color:var(--muted);">${fmtSigned(item.ann_pct,1)}% / R²=${item.r2.toFixed(2)}</td>
+      <td>
+        <span style="font-weight:600;color:${item.is_overheat?'#f87171':(item.is_warn_hot?'#fbbf24':'#e2e8f0')};">${fmtSigned(item.ret60_pct,2)}%</span>
+        <span class="mini-bar-wrap"><span class="mini-bar-fill" style="width:${hotBarPct}%;background:${hotBarCol};"></span></span>
+      </td>
+      <td>
+        <span style="font-weight:600;color:${item.is_drop?'#f87171':(item.is_warn_drop?'#fbbf24':'#e2e8f0')};">${fmtSigned(item.ret25_pct,2)}%</span>
+        <span class="mini-bar-wrap"><span class="mini-bar-fill" style="width:${dropBarPct}%;background:${dropBarCol};"></span></span>
+      </td>
+      <td>${statusHtml}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  drawChart();
+}
+
+function drawChart() {
+  const canvas = document.getElementById("retChart");
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+
+  const W = rect.width, H = rect.height;
+  const pad = {l: 50, r: 18, t: 16, b: 28};
+  const cw = W - pad.l - pad.r, ch = H - pad.t - pad.b;
+
+  const dates = DATA.chart.dates;
+  const n = dates.length;
+  const is60 = CHART_MODE === "ret60";
+  const seriesMap = is60 ? DATA.chart.ret60 : DATA.chart.ret25;
+  const allVals = Object.values(seriesMap).flat();
+  const minY = (is60 ? Math.min(-25, ...allVals) : Math.min(-14, ...allVals)) - 3;
+  const maxY = (is60 ? Math.max(35, ...allVals) : Math.max(20, ...allVals)) + 4;
+
+  const xAt = i => pad.l + (i / (n - 1)) * cw;
+  const yAt = v => pad.t + (1 - (v - minY) / (maxY - minY)) * ch;
+
+  ctx.clearRect(0, 0, W, H);
+
+  if (is60) {
+    [0, 25].forEach(lv => {
+      const y = yAt(lv);
+      ctx.save();
+      ctx.beginPath();
+      if (lv === 25) { ctx.strokeStyle = "#10b981"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.6; }
+      else { ctx.strokeStyle = "#334155"; ctx.lineWidth = 1; }
+      ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = lv === 25 ? "#34d399" : "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(`${lv > 0 ? '+' : ''}${lv}%`, 6, y + 4);
+      ctx.restore();
+    });
+  } else {
+    [0, -6, -8].forEach(lv => {
+      const y = yAt(lv);
+      ctx.save();
+      ctx.beginPath();
+      if (lv === -8) { ctx.strokeStyle = "#ef4444"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.7; }
+      else if (lv === -6) { ctx.strokeStyle = "#f59e0b"; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.2; }
+      else { ctx.strokeStyle = "#334155"; ctx.lineWidth = 1; }
+      ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillStyle = lv === -8 ? "#f87171" : (lv === -6 ? "#fbbf24" : "#94a3b8");
+      ctx.font = "11px sans-serif";
+      ctx.fillText(`${lv > 0 ? '+' : ''}${lv}%`, 6, y + 4);
+      ctx.restore();
+    });
+  }
+
+  const colors = {"518880":"#fbbf24", "159949":"#f43f5e", "510300":"#38bdf8", "513100":"#a855f7"};
+  Object.keys(colors).forEach(code => {
+    const arr = seriesMap[code] || [];
+    if (!arr.length) return;
+    ctx.beginPath();
+    arr.forEach((v, i) => {
+      const x = xAt(i), y = yAt(v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = colors[code];
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px sans-serif";
+  [0, Math.floor(n * 0.25), Math.floor(n * 0.5), Math.floor(n * 0.75), n - 1].forEach(idx => {
+    const x = xAt(idx);
+    ctx.fillText(dates[idx], Math.min(Math.max(pad.l, x - 28), W - pad.r - 62), H - 8);
+  });
+}
+
+function init() {
+  const savedHeld = localStorage.getItem("etf_real_held") || "";
+  const sel = document.getElementById("heldSelect");
+  sel.value = savedHeld;
+  sel.addEventListener("change", () => {
+    localStorage.setItem("etf_real_held", sel.value);
+    renderAction(sel.value);
+  });
+  rerenderAll();
+  window.addEventListener("resize", drawChart);
+  if (location.protocol.startsWith("http")) { liveRefreshInBrowser(); }
+}
+
+init();
+</script>
+</body>
+</html>
